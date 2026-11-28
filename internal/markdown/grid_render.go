@@ -196,16 +196,24 @@ func (r *Renderer) renderGridRow(n *GridRowNode, animating bool, s sizing) (stri
 }
 
 // renderColumnContent renders a column's children into a block that is exactly
-// s.Width cells wide, without the column's own padding or border.
+// s.Width cells wide, without the column's own padding or border. fitBlock
+// never moves graphics, so a column with an image in it is aligned here, by the
+// image's box rather than its ink: chafa draws solid and transparent areas as
+// blank cells.
 func (r *Renderer) renderColumnContent(n Node, animating bool, s sizing) (string, error) {
 	if s.Width <= 0 {
 		return "", nil
 	}
 
 	var b strings.Builder
+	box := 0
 	for _, c := range n.Children() {
+		start := strings.LastIndexByte(b.String(), '\n') + 1
 		if err := r.renderNode(c, animating, s.Width, s.Budget, &b); err != nil {
 			return "", err
+		}
+		if containsKind(c, NodeKindImage) {
+			box = max(box, lipgloss.Width(b.String()[start:]))
 		}
 	}
 
@@ -216,6 +224,18 @@ func (r *Renderer) renderColumnContent(n Node, animating bool, s sizing) (string
 	graphics := containsKind(n, NodeKindImage)
 	if !graphics {
 		content = trimBlankLines(content)
+	} else if col, ok := n.(*GridColumnNode); ok {
+		// Every row moves, blank or not, and a line of ink as wide as what
+		// holds the image makes the block measure by the image's box. Nothing
+		// that holds the image is wider than that, so only text is pushed past
+		// the edge, and only its padding is cut.
+		lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+		if indent := blockIndent(append(lines, strings.Repeat("█", box)), s.Width, col.Align); indent > 0 {
+			for i, line := range lines {
+				lines[i] = strings.Repeat(" ", indent) + ansi.Truncate(line, s.Width-indent, "")
+			}
+		}
+		content = strings.Join(lines, "\n")
 	}
 
 	return fitBlock(content, s.Width, 0, AlignDefault, AlignDefault, !graphics), nil
