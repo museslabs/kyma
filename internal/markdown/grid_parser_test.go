@@ -176,6 +176,15 @@ content that must survive`),
 					&ErrorNode{Message: "unclosed [grid]"},
 				)),
 		},
+		{
+			name: "a closing tag after a comment",
+			in:   []byte("[col]\n<!-- empty -->[/col]\n[col]b[/col]"),
+			want: node(
+				&MarkdownRootNode{},
+				node(&GridColumnNode{}, &GlamourNode{Text: "<!-- empty -->"}),
+				node(&GridColumnNode{}, &GlamourNode{Text: "b"}),
+			),
+		},
 	}
 
 	for _, tt := range tests {
@@ -242,6 +251,101 @@ func TestGridParser_FenceInsideColumn(t *testing.T) {
 
 	if Dump(got) != Dump(want) {
 		t.Errorf("Parse() got:\n%s\nwant:\n%s", Dump(got), Dump(want))
+	}
+}
+
+// TestGridParser_IgnoresVerbatimBlocks extends the rule to every block markdown
+// shows or hides verbatim: tilde fences, fences of four or more characters,
+// fences nested in a list item and HTML comments.
+func TestGridParser_IgnoresVerbatimBlocks(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+	}{
+		{
+			name: "tilde fence",
+			in:   "~~~markdown\n[grid]\n[col]\nx\n[/col]\n[/grid]\n~~~\n",
+		},
+		{
+			name: "longer fence holding a shorter one",
+			in:   "````markdown\n```\n[grid][col]x[/col][/grid]\n````\n",
+		},
+		{
+			name: "fence in a list item, then a top level one",
+			in:   "- step\n\n  ```sh\n  npm i\n  ```\n\n```markdown\n[grid][col]x[/col][/grid]\n```\n",
+		},
+		{
+			name: "line indented past the fence does not close it",
+			in:   "```markdown\n- step\n\n      ```\n[grid][col]x[/col][/grid]\n```\n",
+		},
+		{
+			name: "line indented a tab past the fence does not close it",
+			in:   "```markdown\n\t```\n[grid][col]x[/col][/grid]\n```\n",
+		},
+		{
+			name: "indented fence holding a line indented four columns",
+			in:   " ```\n    ```\n[grid][col]x[/col][/grid]\n```\n",
+		},
+		{
+			name: "unterminated tilde fence",
+			in:   "~~~\n[grid][col]x[/col][/grid]\n",
+		},
+		{
+			name: "html comment",
+			in:   "<!--\n[grid]\n[col]\nx\n[/col]\n[/grid]\n-->\n",
+		},
+		{
+			name: "unterminated html comment",
+			in:   "<!--\n[grid][col]x[/col][/grid]\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := gridParser().Parse([]byte(tt.in))
+			want := node(&MarkdownRootNode{}, &GlamourNode{Text: tt.in})
+
+			if Dump(got) != Dump(want) {
+				t.Errorf("Parse() got:\n%s\nwant:\n%s", Dump(got), Dump(want))
+			}
+		})
+	}
+}
+
+// TestGridParser_TagAfterVerbatimBlock checks that the blocks above end where
+// markdown ends them, so the layout that follows is still laid out.
+func TestGridParser_TagAfterVerbatimBlock(t *testing.T) {
+	tests := []struct {
+		name   string
+		before string
+	}{
+		{name: "tilde fence", before: "~~~\n[col]\n~~~\n"},
+		{name: "fence closed three spaces in", before: "```\n[col]\n   ```\n"},
+		{name: "fence in a list indented with tabs", before: "- a\n\t- b\n\t\t```\n\t\t[col]\n\t\t```\n"},
+		{name: "tilde fence holding backticks", before: "~~~\n```\n~~~\n"},
+		{name: "fence holding an opening fence", before: "```\n```markdown\n[col]\n```\n"},
+		{name: "html comment", before: "<!--\n[col]\n-->\n"},
+		{name: "empty html comment", before: "<!-->\n"},
+		{name: "html tag", before: "<div>\n"},
+		{name: "less than sign", before: "a < b\n"},
+		{name: "strikethrough", before: "~~gone~~\n"},
+		{name: "comment opened after a link", before: "See [the docs] <!-- TODO\n\n"},
+		{name: "tildes after a link", before: "Press [Enter] ~~~ to continue\n\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := gridParser().Parse([]byte(tt.before + "[col]x[/col]"))
+			want := node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: tt.before},
+				node(&GridColumnNode{}, &GlamourNode{Text: "x"}),
+			)
+
+			if Dump(got) != Dump(want) {
+				t.Errorf("Parse() got:\n%s\nwant:\n%s", Dump(got), Dump(want))
+			}
+		})
 	}
 }
 
