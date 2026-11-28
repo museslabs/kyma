@@ -84,3 +84,53 @@ func TestSlide_UnknownMasterLayout(t *testing.T) {
 		t.Error("NewSlide() accepted a layout that does not exist")
 	}
 }
+
+// TestSlide_GridFillsTheSlide checks that a grid claiming the slide's height
+// with span ends on the slide's last row rather than past it, whether it is
+// the whole slide or comes after a heading, blank lines around its tags
+// included.
+func TestSlide_GridFillsTheSlide(t *testing.T) {
+	const width, height = 120, 40
+	grid := "[grid]\n[row span=1 border=rounded]\nonly row\n[/row]\n[/grid]"
+
+	for name, body := range map[string]string{
+		"bare":                    grid,
+		"blank lines around":      "\n" + grid + "\n\n",
+		"under a heading":         "# Title\n\n" + grid,
+		"under a heading, blanks": "# Title\n\n" + grid + "\n\n\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			slide, err := NewSlide(body, config.Properties{})
+			if err != nil {
+				t.Fatalf("NewSlide() failed: %v", err)
+			}
+			slide.Style = config.StyleConfig{}.Apply(width, height)
+
+			lines := strings.Split(ansi.Strip(slide.View(false, width, height)), "\n")
+			if len(lines) != height {
+				t.Fatalf("slide is %d lines, want %d:\n%s", len(lines), height, strings.Join(lines, "\n"))
+			}
+			if !strings.Contains(lines[height-2], "╰") {
+				t.Errorf("grid ends above the slide's last row:\n%s", strings.Join(lines, "\n"))
+			}
+		})
+	}
+}
+
+// TestSlide_GridsKeepTheirGap checks that the blank lines between two grids
+// stay on a slide that is nothing but grids, as they do under a heading.
+func TestSlide_GridsKeepTheirGap(t *testing.T) {
+	rows := "[row border=rounded]\nfirst\n[/row]\n\n[row border=rounded]\nsecond\n[/row]"
+	between := func(body string) string {
+		slide, err := NewSlide(body, config.Properties{})
+		if err != nil {
+			t.Fatalf("NewSlide() failed: %v", err)
+		}
+		slide.Style = config.StyleConfig{}.Apply(60, 24)
+		view := ansi.Strip(slide.View(false, 60, 24))
+		return view[strings.Index(view, "first"):strings.Index(view, "second")]
+	}
+	if alone, under := between(rows), between("# Title\n\n"+rows); alone != under {
+		t.Errorf("the rows on their own are drawn\n%s\nand under a heading\n%s", alone, under)
+	}
+}

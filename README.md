@@ -221,6 +221,9 @@ Columns split their row evenly by default. Rows are as tall as their content
 until one asks for a share of the slide with `span` or an exact `height`. A
 grid that sets its own `height` shares that height among its rows instead.
 
+A slide that ends on a grid ends on the grid's last row, so rows sized with
+`span` share exactly the height left below whatever is written above the grid.
+
 #### Presentation
 
 | Attribute | Meaning |

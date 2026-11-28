@@ -115,7 +115,7 @@ func (r *Renderer) renderNode(n Node, animating bool, width, height int, b *stri
 
 	switch n.Kind() {
 	case NodeKindMarkdownRoot:
-		break
+		return r.renderRoot(n.Children(), animating, width, height, b)
 
 	case NodeKindGlamour:
 		n := n.(*GlamourNode)
@@ -224,6 +224,60 @@ func (r *Renderer) renderNode(n Node, animating bool, width, height int, b *stri
 	}
 
 	return nil
+}
+
+// renderRoot lays out the nodes placed directly on a slide.
+func (r *Renderer) renderRoot(nodes []Node, animating bool, width, height int, b *strings.Builder) error {
+	// A slide that ends on a grid ends on the grid's last row: the blank lines
+	// after its tags, or the line break after it, would push a grid that
+	// claims the slide's height with span past the slide's bottom.
+	end := len(nodes)
+	for end > 0 && blankGlamour(nodes[end-1]) {
+		end--
+	}
+	endsOnGrid := end > 0 && isGrid(nodes[end-1])
+	if endsOnGrid {
+		nodes = nodes[:end]
+	}
+
+	// One that starts on a grid starts on the grid's top row, so a grid that
+	// claims the height with span fills the slide.
+	start := 0
+	for start < len(nodes) && blankGlamour(nodes[start]) {
+		start++
+	}
+	if start < len(nodes) && isGrid(nodes[start]) {
+		nodes = nodes[start:]
+	}
+
+	var out strings.Builder
+	for _, c := range nodes {
+		if err := r.renderNode(c, animating, width, height, &out); err != nil {
+			return err
+		}
+	}
+
+	s := out.String()
+	if endsOnGrid {
+		s = strings.TrimSuffix(s, "\n")
+	}
+	b.WriteString(s)
+	return nil
+}
+
+func isGrid(n Node) bool {
+	switch n.Kind() {
+	case NodeKindGrid, NodeKindGridRow, NodeKindGridColumn:
+		return true
+	}
+	return false
+}
+
+// blankGlamour reports whether n is markdown with nothing but whitespace in
+// it, such as the blank lines around a grid's tags.
+func blankGlamour(n Node) bool {
+	g, ok := n.(*GlamourNode)
+	return ok && strings.TrimSpace(g.Text) == ""
 }
 
 func WithImageBackend(backend string) RendererOption {
