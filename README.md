@@ -186,6 +186,11 @@ style:
 
 Layout can also be specified as a combination: `layout: center,right`
 
+`layout` aligns the text and code written directly on a slide as one block, as
+wide as its widest line. Text still wraps at the slide's width, so a slide whose
+text fills that width has nothing left to align. A grid keeps the slide's full
+width, and an image the size it asks for.
+
 ### Grid Layouts
 
 Split a slide into columns with `[row]` and `[col]`:
