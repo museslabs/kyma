@@ -80,6 +80,13 @@ func style(width, height int, styleConfig config.StyleConfig) config.SlideStyle 
 
 // navigateToSlide handles the common pattern of pausing current timer, switching slides, and resuming
 func (m *model) navigateToSlide(newSlide *Slide) {
+	// Bubble Tea only rewrites the lines that change, so the clear at the top
+	// of the new slide isn't always sent. Clear the old slide's images here,
+	// as transitions.Animate does. Staying on the same slide redraws nothing,
+	// so clearing then would leave its images gone.
+	if newSlide != m.slide {
+		fmt.Print("\x1b_Ga=d\x1b\\")
+	}
 	if m.slide != nil {
 		m.slide.Timer = m.slide.Timer.Pause()
 	}
@@ -262,7 +269,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			slide.Style = style(m.width, m.height, slide.Properties.Style)
 			slide = slide.Next
 		}
-		return m, nil
+		// A resize can make Bubble Tea send the old frame again, images and
+		// all, so a clear printed here may come too early. Erasing the screen
+		// deletes the images too, and it runs after the new frame.
+		return m, tea.ClearScreen
 	case tea.KeyMsg:
 
 		if key.Matches(msg, m.keys.Quit) {
@@ -372,6 +382,7 @@ func (m model) View() string {
 	}
 
 	if m.jump != nil && m.jump.IsShowing() {
+		fmt.Print("\x1b_Ga=d\x1b\\")
 		return m.jump.Show(slideView, m.width, m.height)
 	}
 
