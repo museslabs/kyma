@@ -75,6 +75,7 @@ presets:
 			oldHome := os.Getenv("HOME")
 			os.Setenv("HOME", tmpDir)
 			defer os.Setenv("HOME", oldHome)
+			t.Setenv("XDG_CONFIG_HOME", "")
 
 			err := Load(tt.configPath)
 			if (err != nil) != tt.wantErr {
@@ -178,6 +179,59 @@ func TestLoad_IgnoresBinaryNamedKyma(t *testing.T) {
 	want := filepath.Join(tmpDir, ".config", "kyma", "kyma.yaml")
 	if got := viper.ConfigFileUsed(); got != want {
 		t.Errorf("ConfigFileUsed() = %q, want %q", got, want)
+	}
+}
+
+func TestFindConfigFile(t *testing.T) {
+	tests := []struct {
+		name  string
+		files []string // relative to a root holding cwd/, xdg/ and home/
+		xdg   bool
+		want  string
+	}{
+		{name: "nothing", want: ""},
+		{name: "home", files: []string{"home/.config/kyma/kyma.yaml"}, want: "home/.config/kyma/kyma.yaml"},
+		{name: "cwd yml beats home", files: []string{"cwd/kyma.yml", "home/.config/kyma/kyma.yaml"}, want: "kyma.yml"},
+		{name: "xdg beats home", files: []string{"xdg/kyma/kyma.yaml", "home/.config/kyma/kyma.yaml"}, xdg: true, want: "xdg/kyma/kyma.yaml"},
+		{name: "xdg unset", files: []string{"xdg/kyma/kyma.yaml", "home/.config/kyma/kyma.yaml"}, want: "home/.config/kyma/kyma.yaml"},
+		{name: "cwd beats xdg", files: []string{"cwd/kyma.yaml", "xdg/kyma/kyma.yaml"}, xdg: true, want: "kyma.yaml"},
+		{name: "yaml beats yml", files: []string{"cwd/kyma.yml", "cwd/kyma.yaml"}, want: "kyma.yaml"},
+		{name: "binary and other extensions ignored", files: []string{"cwd/kyma", "cwd/kyma.json", "cwd/kyma.toml", "home/.config/kyma/kyma.yaml"}, want: "home/.config/kyma/kyma.yaml"},
+		{name: "directory ignored", files: []string{"cwd/kyma.yaml/", "home/.config/kyma/kyma.yaml"}, want: "home/.config/kyma/kyma.yaml"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			for _, f := range append([]string{"cwd/", "home/"}, tt.files...) {
+				path := filepath.Join(root, f)
+				if f[len(f)-1] == '/' {
+					if err := os.MkdirAll(path, 0755); err != nil {
+						t.Fatal(err)
+					}
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, nil, 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(filepath.Join(root, "cwd"))
+			t.Setenv("XDG_CONFIG_HOME", "")
+			if tt.xdg {
+				t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "xdg"))
+			}
+
+			want := tt.want
+			if want != "" && filepath.Dir(want) != "." {
+				want = filepath.Join(root, want)
+			}
+			if got := findConfigFile(filepath.Join(root, "home")); got != want {
+				t.Errorf("findConfigFile() = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
