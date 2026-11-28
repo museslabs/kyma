@@ -121,8 +121,8 @@ style:
 
 # Configuration
 
-A configuration file is created by default in `~/.config/kyma.yaml` but you
-can use another config file using the `-c` flag or by having a `kyma.yaml`
+A configuration file is created by default in `~/.config/kyma/kyma.yaml` but
+you can use another config file using the `-c` flag or by having a `kyma.yaml`
 file present in the directory you are executing the command from.
 
 A `kyma.yaml` file looks like this:
