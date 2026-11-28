@@ -298,6 +298,13 @@ func (r *Renderer) renderHighlightedCode(
 		return r.renderPlainCode(lines, info)
 	}
 
+	// Lines left out of the highlighted range are drawn in the theme's comment
+	// color, the one it already gives code that steps back.
+	dimmed := lipgloss.NewStyle()
+	if c := style.Get(chroma.Comment).Colour; c.IsSet() {
+		dimmed = dimmed.Foreground(lipgloss.Color(c.String()))
+	}
+
 	formattedLines := strings.Split(formattedBuf.String(), "\n")
 
 	// Ensure we have the same number of lines
@@ -333,7 +340,7 @@ func (r *Renderer) renderHighlightedCode(
 			}
 			result.WriteString(formattedLine)
 		} else {
-			result.WriteString(line)
+			result.WriteString(dimmed.Render(line))
 		}
 
 		if i < len(lines)-1 {
