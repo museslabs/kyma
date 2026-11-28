@@ -382,6 +382,7 @@ func (m model) View() string {
 	}
 
 	if m.jump != nil && m.jump.IsShowing() {
+		fmt.Print("\x1b_Ga=d\x1b\\")
 		return m.jump.Show(slideView, m.width, m.height)
 	}
 
