@@ -82,6 +82,10 @@ func style(width, height int, styleConfig config.StyleConfig) config.SlideStyle 
 func (m *model) navigateToSlide(newSlide *Slide) {
 	if m.slide != nil {
 		m.slide.Timer = m.slide.Timer.Pause()
+		// Only the slide on screen moves. A transition left halfway would
+		// stay frozen on the slide it was on and block next and previous
+		// when the presentation comes back to it.
+		m.slide.ActiveTransition = nil
 	}
 	m.slide = newSlide
 	EnsureTimerInitialized(m.slide)
@@ -171,6 +175,14 @@ func (m model) Init() tea.Cmd {
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if keyMsg, ok := msg.(tea.KeyMsg); ok {
 		slog.Info("Key pressed", "key", keyMsg.String())
+	}
+
+	// A transition plays on under an overlay, so that closing the overlay
+	// doesn't leave it frozen halfway.
+	if _, ok := msg.(transitions.FrameMsg); ok {
+		slide, cmd := m.slide.Update()
+		m.slide = slide
+		return m, cmd
 	}
 
 	if m.command != nil && m.command.IsShowing() {
@@ -322,10 +334,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.navigateToSlide(m.slide.Last())
 			return m, nil
 		}
-	case transitions.FrameMsg:
-		slide, cmd := m.slide.Update()
-		m.slide = slide
-		return m, cmd
 	case TimerTickMsg:
 		var cmd tea.Cmd
 		m.globalTimer, cmd = m.globalTimer.Update(msg)
