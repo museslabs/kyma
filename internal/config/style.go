@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/alecthomas/chroma/v2"
 	chromaStyles "github.com/alecthomas/chroma/v2/styles"
@@ -368,10 +369,24 @@ func ChromaStyle(style ansi.StylePrimitive) string {
 	return s
 }
 
+// GetChromaStyle can be called from several goroutines at once, and glamour
+// writes to chroma's style registry under a lock of its own, so kyma keeps the
+// styles it builds to itself and reads the registry only at init.
+var (
+	chromaStylesMu sync.Mutex
+	chromaStyleFor = map[string]*chroma.Style{}
+
+	draculaChroma    = chromaStyles.Get("dracula")
+	tokyoNightChroma = chromaStyles.Get("tokyo-night")
+)
+
 func GetChromaStyle(themeName string) *chroma.Style {
 	customThemeName := chromaStyleTheme + "-" + themeName
 
-	if chromaStyle, ok := chromaStyles.Registry[customThemeName]; ok {
+	chromaStylesMu.Lock()
+	defer chromaStylesMu.Unlock()
+
+	if chromaStyle, ok := chromaStyleFor[customThemeName]; ok {
 		return chromaStyle
 	}
 
@@ -418,18 +433,15 @@ func GetChromaStyle(themeName string) *chroma.Style {
 				chroma.Background:          ChromaStyle(style.CodeBlock.Chroma.Background),
 			})
 
-		if existingStyle, ok := chromaStyles.Registry[customThemeName]; ok {
-			return existingStyle
-		}
-		chromaStyles.Register(newStyle)
+		chromaStyleFor[customThemeName] = newStyle
 		return newStyle
 	}
 
 	switch themeName {
 	case "dracula":
-		return chromaStyles.Get("dracula")
+		return draculaChroma
 	case "tokyo-night", "tokyonight":
-		return chromaStyles.Get("tokyo-night")
+		return tokyoNightChroma
 	default:
 		return chromaStyles.Fallback
 	}
