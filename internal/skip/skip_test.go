@@ -247,6 +247,24 @@ func tests() []test {
 			give:   "\x1B[38;2;249;38;114mhello你好\x1B[0m",
 			want:   "\x1B[38;2;249;38;114m… 好\x1B[0m",
 		},
+		{
+			name:  "combining marks go with the rune they follow",
+			width: 2,
+			give:  "e\u0301e\u0301e\u0301",
+			want:  "e\u0301",
+		},
+		{
+			name:  "combining mark separated from its rune by ansi",
+			width: 1,
+			give:  "e\x1B[31m\u0301x",
+			want:  "\x1B[31mx",
+		},
+		{
+			name:  "spacing mark after the cut is kept, as truncate leaves it out",
+			width: 1,
+			give:  "\u0915\u093Fab",
+			want:  "\u093Fab",
+		},
 	}
 }
 
