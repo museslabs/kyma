@@ -34,6 +34,12 @@ func (p CodeBlockParser) Trigger() []byte {
 //	}
 //	```
 func (p *CodeBlockParser) Parse(r *bytes.Reader, _ *MarkdownParser) Node {
+	// A fence written inside a sentence is not a code block, and claiming one
+	// would run the code on to the next fence.
+	if !atLineStart(r) {
+		return nil
+	}
+
 	for range 2 {
 		if b, err := r.ReadByte(); err != nil || b != '`' {
 			slog.Warn("failed to parse codeblock node")
@@ -76,24 +82,35 @@ func (p *CodeBlockParser) Parse(r *bytes.Reader, _ *MarkdownParser) Node {
 		return nil
 	}
 
-	var code bytes.Buffer
-	for {
+	// The code ends at a fence that opens its line, so backticks inside it,
+	// like a template literal, are kept. The fence may be indented, as it is
+	// inside a list item.
+	var (
+		code     bytes.Buffer
+		indent   bytes.Buffer
+		ticks    int
+		lineHead = true
+	)
+	for ticks < 3 {
 		b, err := r.ReadByte()
 		if err != nil {
 			slog.Warn("failed to advance reader", slog.Any("error", err))
 			return nil
 		}
-		if b == '`' {
-			break
+		if lineHead && ticks == 0 && (b == ' ' || b == '\t') {
+			indent.WriteByte(b)
+			continue
 		}
+		if b == '`' && (lineHead || ticks > 0) {
+			ticks++
+			continue
+		}
+		// Indentation and backticks that did not make a fence belong to the code.
+		code.Write(indent.Bytes())
+		indent.Reset()
+		code.WriteString(strings.Repeat("`", ticks))
 		code.WriteByte(b)
-	}
-
-	for range 2 {
-		if b, err := r.ReadByte(); err != nil || b != '`' {
-			slog.Warn("failed to parse codeblock node")
-			return nil
-		}
+		lineHead, ticks = b == '\n', 0
 	}
 
 	return &CodeBlockNode{

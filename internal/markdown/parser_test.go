@@ -71,6 +71,69 @@ func TestMarkdownParser_Parse(t *testing.T) {
 				&GlamourNode{Text: "\n> And another string"},
 			),
 		},
+		{
+			name: "Highlighted code fence written inside a sentence",
+			in:   []byte("Use `` ```js{1} `` to highlight.\n\n```js{1}\nconst a = 1\n```"),
+			want: node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: "Use `` ```js{1} `` to highlight.\n\n"},
+				&CodeBlockNode{Language: "js", Code: "const a = 1", Ranges: []CodeBlockLineRange{{Start: 1, End: 1}}, StartLine: 1},
+			),
+		},
+		{
+			name: "Fence written inside a sentence",
+			in:   []byte("Use `` ```js{1} `` to highlight.\n\nUse `code` too.\n\n```go\nx\n```"),
+			want: node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: "Use `` ```js{1} `` to highlight.\n\nUse `code` too.\n\n```go\nx\n```"},
+			),
+		},
+		{
+			name: "Highlighted code fence on a list marker line",
+			in:   []byte("- ```go{1}\n  x := 1\n  ```\n- next\n\n```go{1}\ny\n```"),
+			want: node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: "- ```go{1}\n  x := 1\n  ```\n- next\n\n```go{1}\ny\n```"},
+			),
+		},
+		{
+			name: "Highlighted code fence after text on its line",
+			in:   []byte("**Note** ```go{1}\nx\n```\n\nafter\n\n```go{1}\ny\n```"),
+			want: node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: "**Note** ```go{1}\nx\n```\n\nafter\n\n```go{1}\ny\n```"},
+			),
+		},
+		{
+			name: "Highlighted code fence in a blockquote",
+			in:   []byte("> ```go{1}\n> x\n> ```\n\n```go{1}\ny\n```"),
+			want: node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: "> ```go{1}\n> x\n> ```\n\n"},
+				&CodeBlockNode{Language: "go", Code: "y", Ranges: []CodeBlockLineRange{{Start: 1, End: 1}}, StartLine: 1},
+			),
+		},
+		{
+			name: "Highlighted code block in a list item",
+			in:   []byte("1. Install\n   ```sh{1}\n   echo `date`\n   ```\n2. Run\n\n```go{1}\nmain()\n```"),
+			want: node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: "1. Install\n   "},
+				&CodeBlockNode{Language: "sh", Code: "   echo `date`", Ranges: []CodeBlockLineRange{{Start: 1, End: 1}}, StartLine: 1},
+				&GlamourNode{Text: "\n2. Run\n\n"},
+				&CodeBlockNode{Language: "go", Code: "main()", Ranges: []CodeBlockLineRange{{Start: 1, End: 1}}, StartLine: 1},
+			),
+		},
+		{
+			name: "Highlighted code block in a nested list item",
+			in:   []byte("- a\n  - b\n    ```go{1}\n    x := 1\n    ```\n- c"),
+			want: node(
+				&MarkdownRootNode{},
+				&GlamourNode{Text: "- a\n  - b\n    "},
+				&CodeBlockNode{Language: "go", Code: "    x := 1", Ranges: []CodeBlockLineRange{{Start: 1, End: 1}}, StartLine: 1},
+				&GlamourNode{Text: "\n- c"},
+			),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
