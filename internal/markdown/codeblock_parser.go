@@ -182,7 +182,9 @@ func (p *CodeBlockParser) parseLineRange(
 		lineRange.Start = n
 		return p.parseLineRange(r, num, lineRange)
 
-	case b >= '1' && b <= '9':
+	// Line numbers start at 1, so a number can't start with 0. This also
+	// keeps a zero Start free to mean that no range start was read yet.
+	case b >= '1' && b <= '9', b == '0' && num.Len() > 0:
 		num.WriteByte(b)
 		return p.parseLineRange(r, num, lineRange)
 
