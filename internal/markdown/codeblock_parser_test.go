@@ -34,6 +34,19 @@ func TestCodeblockParser_Parse(t *testing.T) {
 			},
 		},
 		{
+			name: "Line numbers with a zero",
+			in: []byte(
+				"``go{10}\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n```",
+			),
+			want: &CodeBlockNode{
+				Language:        "go",
+				Code:            "1\n2\n3\n4\n5\n6\n7\n8\n9\n10",
+				Ranges:          []CodeBlockLineRange{{Start: 10, End: 10}},
+				ShowLineNumbers: false,
+				StartLine:       1,
+			},
+		},
+		{
 			name: "Line flags",
 			in: []byte(
 				"``c{1,3} --numbered --start-at-line 15\n#include <stdio.h>\n\nint main(void) {\n printf('a string');\nreturn 0;\n}\n```",
@@ -120,6 +133,12 @@ func TestCodeBlockParser_parseLines(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "numbers with a zero",
+			in:      []byte("{6-10,20}"),
+			want:    []CodeBlockLineRange{{Start: 6, End: 10}, {Start: 20, End: 20}},
+			wantErr: false,
+		},
+		{
 			name:    "with spaces",
 			in:      []byte("{ 1 - 3 , 5 }"),
 			want:    []CodeBlockLineRange{{Start: 1, End: 3}, {Start: 5, End: 5}},
@@ -164,6 +183,30 @@ func TestCodeBlockParser_parseLines(t *testing.T) {
 		{
 			name:    "mixed characters",
 			in:      []byte("{1-a3,4}"),
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "line zero",
+			in:      []byte("{0}"),
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "range from line zero",
+			in:      []byte("{0-2}"),
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "line zero after a comma",
+			in:      []byte("{3,0}"),
+			want:    nil,
+			wantErr: true,
+		},
+		{
+			name:    "range to line zero",
+			in:      []byte("{1-0}"),
 			want:    nil,
 			wantErr: true,
 		},
