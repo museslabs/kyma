@@ -208,3 +208,32 @@ Heading
 
 	golden.RequireEqual(t, got)
 }
+
+// TestInk checks that a slide's text is measured up to its last space that
+// shows: one drawn on a background, in reverse video, underlined or struck
+// through, rather than up to its last letter.
+func TestInk(t *testing.T) {
+	for line, want := range map[string]int{
+		"ab\x1b[38;5;252m \x1b[0m": 2,
+		"ab\x1b[48;5;63m \x1b[0m":  3,
+		"ab\x1b[1;7m \x1b[0m":      3,
+		"ab\x1b[4:3m \x1b[0m":      3,
+		"ab\x1b[9m \x1b[29m ":      3,
+		"ab\x1b[38;5;41m \x1b[0m":  2,
+		"ab\x1b[7;27m \x1b[4:3;24m \x1b[4;4:0m \x1b[9;29m \x1b[41;49m \x1b[48;5;63;0m ": 2,
+	} {
+		if got := ink(line); got != want {
+			t.Errorf("ink(%q) = %d, want %d", line, got, want)
+		}
+	}
+}
+
+// TestAlignText_FullWidth checks that text as wide as the slide is left as
+// it was drawn: with nothing to align, padding the narrower lines to the
+// slide's width would only move them away from where the layout puts them.
+func TestAlignText_FullWidth(t *testing.T) {
+	s := "ab \ncdefgh\n"
+	if got := alignText(s, [][2]int{{0, len(s)}}, 6); got != s {
+		t.Errorf("alignText() = %q, want %q unchanged", got, s)
+	}
+}
