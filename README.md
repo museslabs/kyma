@@ -318,10 +318,13 @@ The timer display appears as an overlay in the top-left corner of the screen whe
 
 ### Global Configuration
 
-Kyma supports a global configuration file that can be used to set default styles and create named presets. The configuration file can be placed in either:
+Kyma supports a global configuration file that can be used to set default styles and create named presets. The configuration file can be placed in:
 
-- The current directory as `kyma.yaml`
-- The user's config directory as `~/.config/kyma.yaml`
+- The current directory as `kyma.yaml` (or `kyma.yml`)
+- `$XDG_CONFIG_HOME/kyma/kyma.yaml`, when `XDG_CONFIG_HOME` is set
+- `~/.config/kyma/kyma.yaml`, which kyma creates on first run
+
+Kyma uses the first one it finds, in that order.
 
 You can also specify a custom config file path using the `-c` or `--config` flag:
 
