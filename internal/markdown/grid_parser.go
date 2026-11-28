@@ -167,15 +167,27 @@ func parseChildren(r *bytes.Reader, m *MarkdownParser, parent Node, names ...str
 	}
 }
 
-// fencedBlock copies a code fence through verbatim so that layout tags inside
-// one are shown rather than acted on. It reports false for anything that is not
-// the start of a fence.
+// fencedBlock copies a code fence or an HTML comment through verbatim, so that
+// layout tags inside a fence are shown and those inside a comment stay hidden
+// rather than being acted on. It reports false for anything that does not open
+// one at the start of a line.
 func fencedBlock(r *bytes.Reader, b byte) (string, bool) {
-	if b != '`' || !atLineStart(r) {
+	if (b != '`' && b != '~' && b != '<') || !atLineStart(r) {
 		return "", false
 	}
 
-	fence, ok := scanFence(r)
+	// A backtick fence may follow a tag, as in [col]```, but a comment or a
+	// tilde fence has to open its line.
+	pos, _ := r.Seek(0, io.SeekCurrent)
+	if _, opens := indentBefore(r, pos-1); b != '`' && !opens {
+		return "", false
+	}
+
+	if b == '<' {
+		return scanComment(r)
+	}
+
+	fence, ok := scanFence(r, b)
 	if !ok {
 		return "", false
 	}

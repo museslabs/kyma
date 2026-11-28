@@ -228,59 +228,136 @@ func atLineStart(r *bytes.Reader) bool {
 }
 
 // scanFence copies a fenced code block verbatim, so that layout tags written
-// inside one are documented rather than laid out. The opening backtick has
-// already been consumed, and the reader is left untouched when what follows is
-// not a fence.
-func scanFence(r *bytes.Reader) (string, bool) {
+// inside one are documented rather than laid out. The fence's first character
+// c has already been consumed, and the reader is left untouched when what
+// follows is not a fence. The block closes on a line holding nothing but at
+// least as many of c as opened it, indented no more than three columns past
+// the opening fence, so a fence nested in a list item closes where markdown
+// closes it.
+func scanFence(r *bytes.Reader, c byte) (string, bool) {
 	start, _ := r.Seek(0, io.SeekCurrent)
-
-	var out bytes.Buffer
-	for range 2 {
-		b, err := r.ReadByte()
-		if err != nil || b != '`' {
-			_, _ = r.Seek(start, io.SeekStart)
-			return "", false
-		}
-		out.WriteByte(b)
+	indent, _ := indentBefore(r, start-1)
+	// A fence opened at most three columns in may be at the top level, where
+	// its closing line is indented three columns at most.
+	if indent <= 3 {
+		indent = 0
 	}
 
-	var (
-		ticks    int
-		lineHead bool
-	)
-
+	open := 1
 	for {
 		b, err := r.ReadByte()
-		if err != nil {
-			// An unterminated fence takes the rest of the input, which is what
-			// a markdown renderer does with one too.
-			return out.String(), true
-		}
-		out.WriteByte(b)
-
-		if b == '`' && (lineHead || ticks > 0) {
-			if ticks++; ticks == 3 {
-				break
+		if err != nil || b != c {
+			if err == nil {
+				_ = r.UnreadByte()
 			}
-			continue
-		}
-
-		lineHead, ticks = b == '\n', 0
-	}
-
-	// Take the rest of the closing fence's line with it.
-	for {
-		b, err := r.ReadByte()
-		if err != nil {
 			break
 		}
-		out.WriteByte(b)
-		if b == '\n' {
+		open++
+	}
+	if open < 3 {
+		_, _ = r.Seek(start, io.SeekStart)
+		return "", false
+	}
+
+	info, ok := readLine(r)
+	out := bytes.NewBufferString(strings.Repeat(string(c), open-1) + info)
+
+	// An unterminated fence takes the rest of the input, which is what a
+	// markdown renderer does with one too.
+	for ok {
+		var line string
+		line, ok = readLine(r)
+		out.WriteString(line)
+		if isClosingFence(line, c, open, indent) {
 			break
 		}
 	}
 
 	return out.String(), true
+}
+
+// isClosingFence reports whether line closes a fence of n characters c whose
+// opening line was indented by indent columns.
+func isClosingFence(line string, c byte, n, indent int) bool {
+	t := strings.TrimRight(line, " \t\r\n")
+	fence := strings.TrimLeft(t, " \t")
+	return len(fence) >= n &&
+		strings.Trim(fence, string(c)) == "" &&
+		columns(t[:len(t)-len(fence)]) <= indent+3
+}
+
+// indentBefore measures, in columns, the spaces and tabs in front of position
+// pos, and reports whether they open the line.
+func indentBefore(r *bytes.Reader, pos int64) (int, bool) {
+	start := pos
+	b := []byte{0}
+	for ; start > 0; start-- {
+		if _, err := r.ReadAt(b, start-1); err != nil || (b[0] != ' ' && b[0] != '\t') {
+			break
+		}
+	}
+	ws := make([]byte, pos-start)
+	_, _ = r.ReadAt(ws, start)
+	return columns(string(ws)), start == 0 || b[0] == '\n'
+}
+
+// columns is how wide the spaces and tabs in s are, with tab stops every four
+// columns as markdown has them.
+func columns(s string) int {
+	n := 0
+	for _, c := range s {
+		if c == '\t' {
+			n += 4 - n%4
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// scanComment copies an HTML comment verbatim, so that what an author hid in
+// one stays hidden. It stops at the "-->" that closes the comment, which a
+// closing tag may follow on the same line. The opening '<' has already been
+// consumed, and the reader is left untouched when what follows is not a
+// comment.
+func scanComment(r *bytes.Reader) (string, bool) {
+	start, _ := r.Seek(0, io.SeekCurrent)
+
+	open := make([]byte, 3)
+	if n, _ := r.Read(open); n < 3 || string(open) != "!--" {
+		_, _ = r.Seek(start, io.SeekStart)
+		return "", false
+	}
+
+	// The dashes that open the comment can close it too, as in <!-->.
+	out := bytes.NewBufferString("<!--")
+	for !bytes.HasSuffix(out.Bytes()[len("<!"):], []byte("-->")) {
+		// An unterminated comment takes the rest of the input, as it does in
+		// markdown.
+		b, err := r.ReadByte()
+		if err != nil {
+			return out.String(), true
+		}
+		out.WriteByte(b)
+	}
+
+	return out.String(), true
+}
+
+// readLine reads the rest of the current line, line break included, reporting
+// false when the input ended first.
+func readLine(r *bytes.Reader) (string, bool) {
+	var out bytes.Buffer
+	for {
+		b, err := r.ReadByte()
+		if err != nil {
+			return out.String(), false
+		}
+		out.WriteByte(b)
+		if b == '\n' {
+			return out.String(), true
+		}
+	}
 }
 
 // consumeLineEnd consumes the rest of the current line together with its line
