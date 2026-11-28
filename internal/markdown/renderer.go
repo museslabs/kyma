@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/formatters"
@@ -89,6 +90,11 @@ func (r *Renderer) termRenderer(width int) (*glamour.TermRenderer, error) {
 	return tr, nil
 }
 
+// glamourMu keeps glamour to one render at a time across slides: its code
+// blocks register a chroma style under a lock of their own but read chroma's
+// registry outside it, so slides rendered at the same time would race.
+var glamourMu sync.Mutex
+
 func (r *Renderer) Render(in string, animating bool, width, height int) (string, error) {
 	return r.RenderBytes([]byte(in), animating, width, height)
 }
@@ -125,7 +131,9 @@ func (r *Renderer) renderNode(n Node, animating bool, width, height int, b *stri
 			return err
 		}
 
+		glamourMu.Lock()
 		out, err := tr.Render(n.Text)
+		glamourMu.Unlock()
 		if err != nil {
 			return err
 		}
