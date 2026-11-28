@@ -215,10 +215,11 @@ may end a line. Tags inside a fenced code block are never interpreted.
 | --- | --- | --- |
 | `span=N` | `col`, `row` | Share of the axis. A `span=2` column is twice as wide as a `span=1` sibling. |
 | `width=N`, `width=N%` | `col` | An exact width in cells, or a percentage of the row. |
-| `height=N`, `height=N%` | `row`, `grid` | An exact height in lines, or a percentage of the slide. |
+| `height=N`, `height=N%` | `row`, `grid` | An exact height in lines, or a percentage of the slide (of the grid, for a row in a grid that sets its own `height`). |
 
 Columns split their row evenly by default. Rows are as tall as their content
-until one asks for a share of the slide with `span` or an exact `height`.
+until one asks for a share of the slide with `span` or an exact `height`. A
+grid that sets its own `height` shares that height among its rows instead.
 
 #### Presentation
 

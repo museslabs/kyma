@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -212,6 +213,75 @@ func TestRenderer_GridHeight(t *testing.T) {
 			lines := renderPlain(t, tt.in, 60, tt.height)
 			if got := len(lines); got != tt.want {
 				t.Errorf("rendered %d lines, want %d:\n%s", got, tt.want, strings.Join(lines, "\n"))
+			}
+		})
+	}
+}
+
+// TestRenderer_GridSharesItsOwnHeight covers a grid that sets its own height:
+// its rows share that height rather than the slide's, so a span fills what is
+// left of the grid and a row's percentage is a percentage of the grid.
+func TestRenderer_GridSharesItsOwnHeight(t *testing.T) {
+	const rows = "[row]top[/row]\n" +
+		"[row span=1]\n[col valign=middle]MID[/col]\n[/row]\n" +
+		"[row]END[/row]\n[/grid]"
+
+	tests := []struct {
+		name   string
+		in     string
+		height int
+		lines  int
+		want   map[string]int
+	}{
+		{
+			name:   "a span fills what the other rows leave",
+			in:     "[grid height=10]\n" + rows,
+			height: 30,
+			lines:  10,
+			want:   map[string]int{"top": 0, "MID": 4, "END": 9},
+		},
+		{
+			name:   "a percentage height is shared the same way",
+			in:     "[grid height=50%]\n" + rows,
+			height: 30,
+			lines:  15,
+			want:   map[string]int{"top": 0, "MID": 7, "END": 14},
+		},
+		{
+			name:   "the slide height does not need to be known",
+			in:     "[grid height=10]\n" + rows,
+			height: 0,
+			lines:  10,
+			want:   map[string]int{"top": 0, "MID": 4, "END": 9},
+		},
+		{
+			name: "a row percentage is of the grid",
+			in: "[grid height=20]\n" +
+				"[row height=50%]\n[col valign=bottom]MID[/col]\n[/row]\n" +
+				"[row]END[/row]\n[/grid]",
+			height: 40,
+			lines:  20,
+			want:   map[string]int{"MID": 9, "END": 10},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lines := renderPlain(t, tt.in, 60, tt.height)
+			if len(lines) != tt.lines {
+				t.Fatalf("rendered %d lines, want %d:\n%s", len(lines), tt.lines, strings.Join(lines, "\n"))
+			}
+
+			at := map[string]int{}
+			for i, line := range lines {
+				for _, marker := range []string{"top", "MID", "END"} {
+					if strings.Contains(line, marker) {
+						at[marker] = i
+					}
+				}
+			}
+			if !maps.Equal(at, tt.want) {
+				t.Errorf("rows are on lines %v, want %v:\n%s", at, tt.want, strings.Join(lines, "\n"))
 			}
 		})
 	}
