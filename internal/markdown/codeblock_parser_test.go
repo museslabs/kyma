@@ -68,6 +68,62 @@ func TestCodeblockParser_Parse(t *testing.T) {
 				StartLine:       15,
 			},
 		},
+		{
+			name: "Backticks inside the code",
+			in: []byte(
+				"``ts{1}\ntype Id<S> = S extends `gid://${infer Id}` ? Id : never\nconst fence = ```\n```",
+			),
+			want: &CodeBlockNode{
+				Language: "ts",
+				Code:     "type Id<S> = S extends `gid://${infer Id}` ? Id : never\nconst fence = ```",
+				Ranges: []CodeBlockLineRange{
+					{
+						Start: 1,
+						End:   1,
+					},
+				},
+				ShowLineNumbers: false,
+				StartLine:       1,
+			},
+		},
+		{
+			name: "Backticks opening a code line",
+			in:   []byte("``sh{1}\n`date`\n``\n```"),
+			want: &CodeBlockNode{
+				Language:        "sh",
+				Code:            "`date`\n``",
+				Ranges:          []CodeBlockLineRange{{Start: 1, End: 1}},
+				ShowLineNumbers: false,
+				StartLine:       1,
+			},
+		},
+		{
+			name: "Indented closing fence",
+			in:   []byte("``go{1}\n    a := `b`\n    ```\nafter\n```"),
+			want: &CodeBlockNode{
+				Language:        "go",
+				Code:            "    a := `b`",
+				Ranges:          []CodeBlockLineRange{{Start: 1, End: 1}},
+				ShowLineNumbers: false,
+				StartLine:       1,
+			},
+		},
+		{
+			name: "Closing fence of a nested list item",
+			in:   []byte("``go{1}\n    x := 1\n\t```\nafter\n```"),
+			want: &CodeBlockNode{
+				Language:        "go",
+				Code:            "    x := 1",
+				Ranges:          []CodeBlockLineRange{{Start: 1, End: 1}},
+				ShowLineNumbers: false,
+				StartLine:       1,
+			},
+		},
+		{
+			name: "Unterminated",
+			in:   []byte("``go{1}\na := `b`\n"),
+			want: nil,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
