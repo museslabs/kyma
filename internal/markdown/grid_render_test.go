@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -324,5 +325,156 @@ func TestRenderer_GridValign(t *testing.T) {
 			}
 			t.Fatalf("marker missing from:\n%s", strings.Join(lines, "\n"))
 		})
+	}
+}
+
+// fakeImages draws every image as a block of symbols, or as one graphics escape
+// that takes up no cells, the way a terminal with graphics gets it.
+type fakeImages struct{}
+
+func (fakeImages) SymbolsOnly() bool { return false }
+
+func (fakeImages) Render(_ string, _, _ int, symbols bool) (string, error) {
+	if symbols {
+		return "▀▀▀▀▀▀▀▀▀▀\n▀▀▀▀▀▀▀▀▀▀\n▀▀▀▀▀▀▀▀▀▀", nil
+	}
+	return "\x1b_Gimage\x1b\\", nil
+}
+
+// TestRenderer_GridAlignsImages: an aligned column moves its image, drawn still
+// or mid-transition, and any text in the column moves with it.
+func TestRenderer_GridAlignsImages(t *testing.T) {
+	tests := map[string]struct {
+		in             string
+		image, caption int
+	}{
+		"right-aligned": {"[row]\n[col align=right]\n![logo|10x3](logo.png)\n[/col]\n[/row]", 30, -1},
+		"with a caption": {
+			"[row]\n[col align=center]\nCaption\n\n![logo|10x3](logo.png)\n[/col]\n[/row]",
+			15, 17,
+		},
+		"beside another column": {
+			"[row]\n[col align=center]\nCaption\n\n![logo|10x3](logo.png)\n[/col]\n[col]\nNEXT\n[/col]\n[/row]",
+			5, 7,
+		},
+	}
+
+	r, err := NewRenderer("dark")
+	if err != nil {
+		t.Fatalf("could not construct renderer: %v", err)
+	}
+	r.options.imgBackend = fakeImages{}
+
+	for name, tt := range tests {
+		for _, animating := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/animating=%t", name, animating), func(t *testing.T) {
+				out, err := r.Render(tt.in, animating, 40, 0)
+				if err != nil {
+					t.Fatalf("Render() failed: %v", err)
+				}
+
+				cell := "▀"
+				if !animating {
+					cell = "\x1b_Gimage"
+				}
+				image, caption := -1, -1
+				for _, line := range strings.Split(out, "\n") {
+					if i := strings.Index(line, cell); i >= 0 && image < 0 {
+						image = ansi.StringWidth(line[:i])
+					}
+					if i := strings.Index(ansi.Strip(line), "Caption"); i >= 0 {
+						caption = i
+					}
+					if i := strings.Index(ansi.Strip(line), "NEXT"); i >= 0 && i != 22 {
+						t.Errorf("the next column's text starts at column %d, want 22", i)
+					}
+				}
+				if image != tt.image {
+					t.Errorf("image starts at column %d, want %d", image, tt.image)
+				}
+				if caption != tt.caption {
+					t.Errorf("caption starts at column %d, want %d", caption, tt.caption)
+				}
+			})
+		}
+	}
+}
+
+// boxImages draws an image the way chafa draws a transparent band above a flat
+// fill: a blank first row, and a right half of cells that have a background
+// but no ink.
+type boxImages struct{}
+
+func (boxImages) SymbolsOnly() bool { return false }
+
+func (boxImages) Render(_ string, _, _ int, symbols bool) (string, error) {
+	if symbols {
+		return "\x1b[44m          \x1b[0m\n\x1b[44m▀▀▀▀▀     \x1b[0m", nil
+	}
+	return "\x1b_Gimage\x1b\\", nil
+}
+
+// TestRenderer_GridAlignsImageBox: an aligned image is placed by its box, so
+// its blank row and its solid edge move with the rest of it, whole.
+func TestRenderer_GridAlignsImageBox(t *testing.T) {
+	r, err := NewRenderer("dark")
+	if err != nil {
+		t.Fatalf("could not construct renderer: %v", err)
+	}
+	r.options.imgBackend = boxImages{}
+
+	col := "[col align=right]\n![logo|10x2](logo.png)\n[/col]"
+	nested := "[row]\n[col align=right]\n[row]\n" + col + "\n[/row]\n[/col]\n[/row]"
+	for _, in := range []string{"[row]\n" + col + "\n[/row]", col, nested} {
+		for _, animating := range []bool{false, true} {
+			out, err := r.Render(in, animating, 40, 0)
+			if err != nil {
+				t.Fatalf("Render() failed: %v", err)
+			}
+			// A still frame's symbols lie under the kitty image, so there the
+			// image's escape, on the blank first row, marks where it starts.
+			lines, mark := strings.Split(out, "\n")[:2], "\x1b[44m"
+			if !animating {
+				lines, mark = lines[:1], "\x1b_Gimage"
+			}
+			for i, line := range lines {
+				j := max(strings.Index(line, mark), 0)
+				if start, w := ansi.StringWidth(line[:j]), ansi.StringWidth(line[j:]); start != 30 || w != 10 {
+					t.Errorf("%q, animating=%t: row %d starts at column %d with %d cells to the edge, want 30 and 10", in, animating, i, start, w)
+				}
+			}
+		}
+	}
+}
+
+// TestRenderer_GridKeepsImagesWhole: no row of an image is cut, whether the
+// image is wider than its column or shares a line with the image above it.
+func TestRenderer_GridKeepsImagesWhole(t *testing.T) {
+	r, err := NewRenderer("dark")
+	if err != nil {
+		t.Fatalf("could not construct renderer: %v", err)
+	}
+	r.options.imgBackend = boxImages{}
+
+	img := "![logo|10x2](logo.png)\n"
+	tests := map[string]struct {
+		in            string
+		width, images int
+	}{
+		"wider than its column": {"[row]\n[col align=right]\n" + img + "[/col]\n[col]\nNEXT\n[/col]\n[/row]", 16, 1},
+		"below another image":   {"[row]\n[col align=right]\n" + img + img + "[/col]\n[col]\nNEXT\n[/col]\n[/row]", 80, 2},
+	}
+
+	rows, _ := boxImages{}.Render("", 0, 0, true)
+	for name, tt := range tests {
+		out, err := r.Render(tt.in, true, tt.width, 0)
+		if err != nil {
+			t.Fatalf("Render() failed: %v", err)
+		}
+		for i, row := range strings.Split(rows, "\n") {
+			if n := strings.Count(out, row); n != tt.images {
+				t.Errorf("%s: row %d is whole %d times, want %d: %q", name, i, n, tt.images, out)
+			}
+		}
 	}
 }
