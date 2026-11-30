@@ -115,7 +115,7 @@ func (r *Renderer) renderNode(n Node, animating bool, width, height int, b *stri
 
 	switch n.Kind() {
 	case NodeKindMarkdownRoot:
-		break
+		return r.renderRoot(n.Children(), animating, width, height, b)
 
 	case NodeKindGlamour:
 		n := n.(*GlamourNode)
@@ -224,6 +224,180 @@ func (r *Renderer) renderNode(n Node, animating bool, width, height int, b *stri
 	}
 
 	return nil
+}
+
+// renderRoot lays out the nodes placed directly on a slide. Text and code are
+// drawn as one block, as wide as their widest line, so the slide's layout
+// aligns them as a whole. Grids and images keep the slide's width.
+func (r *Renderer) renderRoot(nodes []Node, animating bool, width, height int, b *strings.Builder) error {
+	// A slide that ends on a grid ends on the grid's last row: the blank lines
+	// after its tags, or the line break after it, would push a grid that
+	// claims the slide's height with span past the slide's bottom.
+	end := len(nodes)
+	for end > 0 && blankGlamour(nodes[end-1]) {
+		end--
+	}
+	endsOnGrid := end > 0 && isGrid(nodes[end-1])
+	if endsOnGrid {
+		nodes = nodes[:end]
+	}
+
+	// One that starts on a grid starts on the grid's top row, so a grid that
+	// claims the height with span fills the slide.
+	start := 0
+	for start < len(nodes) && blankGlamour(nodes[start]) {
+		start++
+	}
+	if start < len(nodes) && isGrid(nodes[start]) {
+		nodes = nodes[start:]
+	}
+
+	var out strings.Builder
+	var text [][2]int // where the text and code start and end in out
+	for _, c := range nodes {
+		from := out.Len()
+		if err := r.renderNode(c, animating, width, height, &out); err != nil {
+			return err
+		}
+		if k := c.Kind(); k == NodeKindGlamour || k == NodeKindCodeBlock {
+			text = append(text, [2]int{from, out.Len()})
+		}
+	}
+
+	s := out.String()
+	if width > 0 {
+		s = alignText(s, text, width)
+	}
+	if endsOnGrid {
+		s = strings.TrimSuffix(s, "\n")
+	}
+	b.WriteString(s)
+	return nil
+}
+
+// alignText cuts every line of the text and code in s, at the spans given,
+// back to the widest of those lines' ink and pads it to that width. Glamour
+// and code blocks pad their lines out to the slide's width, which leaves the
+// slide's layout nothing to move, and the layout aligns each line on its own.
+func alignText(s string, spans [][2]int, width int) string {
+	// Tabs are measured as the four spaces the slide draws them as.
+	lines := func(sp [2]int) []string {
+		return strings.Split(strings.ReplaceAll(s[sp[0]:sp[1]], "\t", "    "), "\n")
+	}
+
+	widest := 0
+	for _, sp := range spans {
+		for _, l := range lines(sp) {
+			widest = max(widest, ink(l))
+		}
+	}
+	// Text that fills the slide has nothing to align, and stays as drawn.
+	if widest >= width {
+		return s
+	}
+
+	var b strings.Builder
+	last := 0
+	for _, sp := range spans {
+		b.WriteString(s[last:sp[0]])
+		for i, l := range lines(sp) {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			// An empty piece is where a line break starts the next line.
+			if l != "" {
+				l = ansi.Truncate(l, widest, "")
+				l += strings.Repeat(" ", widest-ansi.StringWidth(l))
+			}
+			b.WriteString(l)
+		}
+		last = sp[1]
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// ink is how many cells of l are drawn: up to its last character other than a
+// space, counting a space that shows, such as the background that pads a
+// heading or the line through a struck word's last space.
+func ink(l string) int {
+	drawn, cells, shown := 0, 0, 0
+	var state byte
+	for len(l) > 0 {
+		seq, w, n, next := ansi.DecodeSequence(l, state, nil)
+		if w > 0 {
+			cells += w
+			if seq != " " || shown != 0 {
+				drawn = cells
+			}
+		} else if strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "m") {
+			shown = shows(strings.Split(seq[2:len(seq)-1], ";"), shown)
+		}
+		l, state = l[n:], next
+	}
+	return drawn
+}
+
+// The SGR attributes that show on a space.
+const (
+	attrBackground = 1 << iota
+	attrReverse
+	attrUnderline
+	attrStrike
+)
+
+// shows returns which attributes that show on a space text drawn after an SGR
+// sequence with params has, given those it had before.
+func shows(params []string, attrs int) int {
+	for i := 0; i < len(params); i++ {
+		sub := strings.Split(params[i], ":")
+		p, _ := strconv.Atoi(sub[0])
+		switch {
+		case p == 0:
+			attrs = 0
+		case p == 4 && len(sub) > 1 && sub[1] == "0", p == 24:
+			attrs &^= attrUnderline
+		case p == 4:
+			attrs |= attrUnderline
+		case p == 7:
+			attrs |= attrReverse
+		case p == 27:
+			attrs &^= attrReverse
+		case p == 9:
+			attrs |= attrStrike
+		case p == 29:
+			attrs &^= attrStrike
+		case p >= 40 && p <= 47, p >= 100 && p <= 107, p == 48:
+			attrs |= attrBackground
+		case p == 49:
+			attrs &^= attrBackground
+		}
+		// A colour written with semicolons takes the params after it.
+		if (p == 38 || p == 48 || p == 58) && len(sub) == 1 && i+1 < len(params) {
+			switch params[i+1] {
+			case "5":
+				i += 2
+			case "2":
+				i += 4
+			}
+		}
+	}
+	return attrs
+}
+
+func isGrid(n Node) bool {
+	switch n.Kind() {
+	case NodeKindGrid, NodeKindGridRow, NodeKindGridColumn:
+		return true
+	}
+	return false
+}
+
+// blankGlamour reports whether n is markdown with nothing but whitespace in
+// it, such as the blank lines around a grid's tags.
+func blankGlamour(n Node) bool {
+	g, ok := n.(*GlamourNode)
+	return ok && strings.TrimSpace(g.Text) == ""
 }
 
 func WithImageBackend(backend string) RendererOption {

@@ -186,6 +186,11 @@ style:
 
 Layout can also be specified as a combination: `layout: center,right`
 
+`layout` aligns the text and code written directly on a slide as one block, as
+wide as its widest line. Text still wraps at the slide's width, so a slide whose
+text fills that width has nothing left to align. A grid keeps the slide's full
+width, and an image the size it asks for.
+
 ### Grid Layouts
 
 Split a slide into columns with `[row]` and `[col]`:
@@ -220,6 +225,9 @@ may end a line. Tags inside a fenced code block are never interpreted.
 Columns split their row evenly by default. Rows are as tall as their content
 until one asks for a share of the slide with `span` or an exact `height`. A
 grid that sets its own `height` shares that height among its rows instead.
+
+A slide that ends on a grid ends on the grid's last row, so rows sized with
+`span` share exactly the height left below whatever is written above the grid.
 
 #### Presentation
 
